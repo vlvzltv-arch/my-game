@@ -1,0 +1,996 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>3D Игра — Прототип</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-user-select: none; user-select: none; touch-action: none; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #141923; font-family: system-ui, -apple-system, sans-serif; color: #eef2f7; }
+  canvas#game { display: block; width: 100%; height: 100%; }
+
+  #mini-hud {
+    position: fixed;
+    top: 6px;
+    left: 6px;
+    background: rgba(12, 16, 24, 0.62);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 6px;
+    padding: 3px 5px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    z-index: 20;
+    pointer-events: none;
+  }
+  .mini-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 9px;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+  }
+  .mini-lbl { width: 10px; font-weight: 700; opacity: 0.9; }
+  .mini-track {
+    width: 82px;
+    height: 5px;
+    background: rgba(255, 255, 255, 0.14);
+    border-radius: 3px;
+    overflow: hidden;
+  }
+  .mini-fill-hp { height: 100%; width: 100%; background: #ef4444; }
+  .mini-fill-en { height: 100%; width: 100%; background: #38bdf8; }
+  .mini-val { width: 28px; text-align: right; font-weight: 600; }
+
+  #top-tools {
+    position: fixed;
+    top: 6px;
+    right: 6px;
+    display: flex;
+    gap: 4px;
+    z-index: 20;
+  }
+  .tool-btn {
+    background: rgba(12, 16, 24, 0.68);
+    color: #e5e7eb;
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    border-radius: 6px;
+    padding: 5px 7px;
+    font-size: 10px;
+    font-weight: 600;
+  }
+  .tool-btn:active { background: rgba(56, 189, 248, 0.35); }
+
+  #joy-zone {
+    position: fixed;
+    left: 14px;
+    bottom: 14px;
+    width: 84px;
+    height: 84px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.08);
+    border: 1.5px solid rgba(255, 255, 255, 0.26);
+    z-index: 20;
+  }
+  #joy-knob {
+    position: absolute;
+    left: 27px;
+    top: 27px;
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    background: rgba(226, 232, 240, 0.72);
+    border: 1px solid #fff;
+    pointer-events: none;
+  }
+
+  #actions {
+    position: fixed;
+    right: 14px;
+    bottom: 14px;
+    display: grid;
+    grid-template-columns: repeat(2, 54px);
+    gap: 8px;
+    z-index: 20;
+  }
+  .act-btn {
+    width: 54px;
+    height: 54px;
+    border-radius: 50%;
+    border: 1.5px solid rgba(255, 255, 255, 0.3);
+    background: rgba(15, 23, 42, 0.68);
+    color: #f8fafc;
+    font-size: 10px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+  }
+  .act-btn:active { transform: scale(0.94); background: rgba(59, 130, 246, 0.45); }
+  #btn-free {
+    position: fixed;
+    left: 50%;
+    bottom: 24px;
+    transform: translateX(-50%);
+    padding: 8px 14px;
+    border-radius: 8px;
+    border: 1px solid #facc15;
+    background: rgba(20, 20, 25, 0.88);
+    color: #fef08a;
+    font-size: 12px;
+    font-weight: 700;
+    display: none;
+    z-index: 25;
+  }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<div id="mini-hud">
+  <div class="mini-row">
+    <span class="mini-lbl">HP</span>
+    <div class="mini-track"><div id="hp-bar" class="mini-fill-hp"></div></div>
+    <span id="hp-val" class="mini-val">100</span>
+  </div>
+  <div class="mini-row">
+    <span class="mini-lbl">EN</span>
+    <div class="mini-track"><div id="en-bar" class="mini-fill-en"></div></div>
+    <span id="en-val" class="mini-val">100.0</span>
+  </div>
+</div>
+
+<div id="top-tools">
+  <button id="btn-outfit" class="tool-btn">Одежда</button>
+  <button id="btn-face" class="tool-btn">Лицо</button>
+  <button id="btn-reset" class="tool-btn">Сброс</button>
+</div>
+
+<div id="joy-zone"><div id="joy-knob"></div></div>
+
+<div id="actions">
+  <button id="btn-hit" class="act-btn">Удар</button>
+  <button id="btn-jump" class="act-btn">Прыжок</button>
+  <button id="btn-dodge" class="act-btn">Уклон</button>
+  <button id="btn-sprint" class="act-btn">Бег</button>
+</div>
+
+<button id="btn-free">Освободить (R)</button>
+
+<script>
+(() => {
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  let W = 0, H = 0;
+  function resize() {
+    W = canvas.width = Math.max(1, Math.floor(window.innerWidth * Math.min(2, window.devicePixelRatio || 1)));
+    H = canvas.height = Math.max(1, Math.floor(window.innerHeight * Math.min(2, window.devicePixelRatio || 1)));
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  const FLOOR2_Y = 3.2;
+
+  function makeBrickPattern(base, mortar, grain) {
+    const c = document.createElement('canvas');
+    c.width = 64; c.height = 64;
+    const g = c.getContext('2d');
+    g.fillStyle = base;
+    g.fillRect(0, 0, 64, 64);
+    g.fillStyle = mortar;
+    for (let y = 0; y < 64; y += 16) g.fillRect(0, y, 64, 2);
+    for (let row = 0; row < 4; row++) {
+      const off = (row % 2) * 16;
+      for (let x = off; x < 64; x += 32) g.fillRect(x, row * 16, 2, 16);
+    }
+    g.fillStyle = grain;
+    for (let i = 0; i < 40; i++) g.fillRect((i * 19) % 64, (i * 37) % 64, 2, 2);
+    return ctx.createPattern(c, 'repeat');
+  }
+
+  const shopTex = makeBrickPattern('#cbd5e1', '#94a3b8', 'rgba(15,23,42,0.08)');
+  const policeTex = makeBrickPattern('#64748b', '#475569', 'rgba(255,255,255,0.08)');
+
+  const buildings = {
+    shop: { x: -14, z: -12, w: 9, d: 8, doorX: -9.5, doorW: 2.6, label: 'МАГАЗИН' },
+    police: { x: 6, z: -14, w: 12, d: 10, doorX: 12, doorW: 2.8, label: 'ПОЛИЦИЯ' }
+  };
+
+  // 3 камеры на 2-м этаже полицейского участка
+  const cells = [
+    { x: 8.2, y: FLOOR2_Y, z: -12.0, occupant: null },
+    { x: 11.2, y: FLOOR2_Y, z: -12.0, occupant: null },
+    { x: 14.2, y: FLOOR2_Y, z: -12.0, occupant: null }
+  ];
+
+  function stairsY(x, z) {
+    // Лестница внутри участка вдоль правой стены (x: 15.2..17.4, z: -5.2..-10.2)
+    if (x >= 15.0 && x <= 17.6 && z <= -5.0 && z >= -10.4) {
+      const t = Math.max(0, Math.min(1, (-5.0 - z) / 5.4));
+      return t * FLOOR2_Y;
+    }
+    return null;
+  }
+
+  function supportY(x, z, curY) {
+    const sy = stairsY(x, z);
+    if (sy !== null && Math.abs(curY - sy) < 1.35) return sy;
+    const inPolice = x >= buildings.police.x && x <= buildings.police.x + buildings.police.w &&
+                     z >= buildings.police.z && z <= buildings.police.z + buildings.police.d;
+    if (inPolice && curY >= FLOOR2_Y - 0.9) return FLOOR2_Y;
+    return 0;
+  }
+
+  function collideBuildings(ent, r = 0.45) {
+    for (const b of [buildings.shop, buildings.police]) {
+      const frontZ = b.z + b.d;
+      const nearFront = Math.abs(ent.z - frontZ) < r;
+      const inDoor = Math.abs(ent.x - b.doorX) < b.doorW * 0.5;
+      if (nearFront && ent.x > b.x - r && ent.x < b.x + b.w + r && !inDoor && ent.y < 2.2) {
+        ent.z = ent.z >= frontZ ? frontZ + r : frontZ - r;
+      }
+      const insideX = ent.x > b.x && ent.x < b.x + b.w;
+      const insideZ = ent.z > b.z && ent.z < frontZ;
+      if (insideX && insideZ) {
+        if (ent.x < b.x + r) ent.x = b.x + r;
+        if (ent.x > b.x + b.w - r) ent.x = b.x + b.w - r;
+        if (ent.z < b.z + r) ent.z = b.z + r;
+      } else {
+        if (ent.z > b.z - r && ent.z < frontZ + r && ent.x > b.x - r && ent.x < b.x + b.w + r && !inDoor) {
+          const dl = Math.abs(ent.x - (b.x - r));
+          const dr = Math.abs(ent.x - (b.x + b.w + r));
+          const db = Math.abs(ent.z - (b.z - r));
+          const df = Math.abs(ent.z - (frontZ + r));
+          const m = Math.min(dl, dr, db, df);
+          if (m === dl) ent.x = b.x - r;
+          else if (m === dr) ent.x = b.x + b.w + r;
+          else if (m === db) ent.z = b.z - r;
+          else ent.z = frontZ + r;
+        }
+      }
+    }
+  }
+
+  const player = {
+    x: 0, y: 0, z: 2.5,
+    vx: 0, vy: 0, vz: 0,
+    yaw: Math.PI,
+    hp: 100, maxHp: 100,
+    energy: 100, maxEnergy: 100,
+    outfit: 0, // 0 чёрный лонгслив, 1 серый худи с белым капюшоном
+    grounded: true,
+    hitCd: 0, hitAnim: 0,
+    dodgeCd: 0, dodgeTimer: 0, dodgeDx: 0, dodgeDz: 0
+  };
+
+  const dummy = { x: -2.6, y: 0, z: -1.8, tiltX: 0, tiltZ: 0, velX: 0, velZ: 0 };
+
+  const mainEnemy = {
+    kind: 'enemy',
+    name: 'Враг',
+    x: 2.2, y: 0, z: -2.2,
+    hp: 75, maxHp: 75,
+    atkCd: 0, dodgeCd: 0, dodgeTimer: 0, dodgeDx: 0, dodgeDz: 0,
+    jailedCell: -1, dead: false, attacking: false
+  };
+
+  const police = [
+    { kind: 'police', x: 9.0, y: 0, z: -7.2, hp: 40, maxHp: 40, aggroTimer: 0, atkCd: 0, routeT: 0.1, dead: false, attacking: false },
+    { kind: 'police', x: 13.5, y: FLOOR2_Y, z: -7.2, hp: 40, maxHp: 40, aggroTimer: 0, atkCd: 0, routeT: 0.6, dead: false, attacking: false }
+  ];
+
+  const civilians = [
+    { kind: 'civilian', shirt: '#166534', x: -5.5, y: 0, z: 3.5, hp: 25, maxHp: 25, hitCount: 0, pendingCounter: 0, atkCd: 0, t: 0, dead: false, attacking: false },
+    { kind: 'civilian', shirt: '#d6c3a5', x: 4.5, y: 0, z: 4.0, hp: 25, maxHp: 25, hitCount: 0, pendingCounter: 0, atkCd: 0, t: 0.5, dead: false, attacking: false }
+  ];
+
+  const assistant = {
+    kind: 'assistant',
+    x: -4.2, y: 0, z: -3.2,
+    hp: 75, maxHp: 75,
+    atkCd: 0,
+    lastAttackerType: null,
+    jailedCell: -1,
+    permadead: false,
+    downed: false
+  };
+
+  const popups = [];
+  function addPopup(text, x, y, z, color) {
+    popups.push({ text, x, y, z, color, life: 1.05 });
+  }
+
+  function freeCellFor(ent) {
+    for (let i = 0; i < cells.length; i++) {
+      if (cells[i].occupant === null) {
+        cells[i].occupant = ent;
+        ent.jailedCell = i;
+        ent.x = cells[i].x;
+        ent.y = cells[i].y;
+        ent.z = cells[i].z;
+        ent.attacking = false;
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function releaseCell(ent) {
+    if (ent.jailedCell >= 0 && cells[ent.jailedCell] && cells[ent.jailedCell].occupant === ent) {
+      cells[ent.jailedCell].occupant = null;
+    }
+    ent.jailedCell = -1;
+  }
+
+  function triggerPoliceAggro(srcX, srcZ, forceAll = false) {
+    for (const p of police) {
+      if (p.dead) continue;
+      const d = Math.hypot(p.x - srcX, p.z - srcZ);
+      if (forceAll || d <= 14.5) {
+        p.aggroTimer = 120;
+      }
+    }
+  }
+
+  function policePatrolPos(t) {
+    const pts = [
+      { x: 8.4, y: 0, z: -6.2 },
+      { x: 16.2, y: 0, z: -5.2 },
+      { x: 16.2, y: FLOOR2_Y, z: -10.2 },
+      { x: 9.2, y: FLOOR2_Y, z: -7.5 },
+      { x: 16.2, y: FLOOR2_Y, z: -10.2 },
+      { x: 16.2, y: 0, z: -5.2 }
+    ];
+    const u = ((t % 1) + 1) % 1 * pts.length;
+    const i = Math.floor(u);
+    const j = (i + 1) % pts.length;
+    const f = u - i;
+    return {
+      x: pts[i].x + (pts[j].x - pts[i].x) * f,
+      y: pts[i].y + (pts[j].y - pts[i].y) * f,
+      z: pts[i].z + (pts[j].z - pts[i].z) * f
+    };
+  }
+
+  function resetAll() {
+    player.x = 0; player.y = 0; player.z = 2.5;
+    player.vx = 0; player.vy = 0; player.vz = 0;
+    player.hp = 100; player.energy = 100;
+    player.grounded = true; player.dodgeTimer = 0; player.dodgeCd = 0;
+
+    releaseCell(mainEnemy);
+    mainEnemy.x = 2.2; mainEnemy.y = 0; mainEnemy.z = -2.2;
+    mainEnemy.hp = 75; mainEnemy.dead = false; mainEnemy.attacking = false; mainEnemy.dodgeTimer = 0;
+
+    police.forEach((p, idx) => {
+      p.hp = 40; p.dead = false; p.aggroTimer = 0; p.atkCd = 0; p.attacking = false;
+      p.routeT = idx === 0 ? 0.1 : 0.6;
+      const pos = policePatrolPos(p.routeT);
+      p.x = pos.x; p.y = pos.y; p.z = pos.z;
+    });
+
+    civilians.forEach((c, idx) => {
+      c.hp = 25; c.dead = false; c.hitCount = 0; c.pendingCounter = 0; c.attacking = false;
+      c.t = idx * 0.5;
+    });
+
+    if (!assistant.permadead) {
+      releaseCell(assistant);
+      assistant.downed = false;
+      assistant.hp = 75;
+      assistant.x = -2.0; assistant.y = 0; assistant.z = 1.6;
+      assistant.lastAttackerType = null;
+    }
+  }
+
+  // Управление
+  let camYaw = 0, camPitch = 0.34, faceZoom = false;
+  let joyX = 0, joyY = 0, joyId = null;
+  let camId = null, camLastX = 0, camLastY = 0;
+  let sprintToggle = false;
+  const keys = new Set();
+
+  const joyZone = document.getElementById('joy-zone');
+  const joyKnob = document.getElementById('joy-knob');
+
+  joyZone.addEventListener('pointerdown', (e) => {
+    e.stopPropagation();
+    joyId = e.pointerId;
+    joyZone.setPointerCapture(e.pointerId);
+    updateJoy(e.clientX, e.clientY);
+  });
+  joyZone.addEventListener('pointermove', (e) => {
+    if (e.pointerId !== joyId) return;
+    updateJoy(e.clientX, e.clientY);
+  });
+  function endJoy(e) {
+    if (e.pointerId !== joyId) return;
+    joyId = null; joyX = 0; joyY = 0;
+    joyKnob.style.left = '27px'; joyKnob.style.top = '27px';
+  }
+  joyZone.addEventListener('pointerup', endJoy);
+  joyZone.addEventListener('pointercancel', endJoy);
+
+  function updateJoy(cx, cy) {
+    const r = joyZone.getBoundingClientRect();
+    const dx = cx - (r.left + r.width / 2);
+    const dy = cy - (r.top + r.height / 2);
+    const maxR = 28;
+    const dist = Math.hypot(dx, dy);
+    const scale = dist > maxR ? maxR / dist : 1;
+    joyX = (dx * scale) / maxR;
+    joyY = (dy * scale) / maxR;
+    joyKnob.style.left = (27 + dx * scale) + 'px';
+    joyKnob.style.top = (27 + dy * scale) + 'px';
+  }
+
+  canvas.addEventListener('pointerdown', (e) => {
+    if (camId !== null) return;
+    camId = e.pointerId; camLastX = e.clientX; camLastY = e.clientY;
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    if (e.pointerId !== camId) return;
+    camYaw -= (e.clientX - camLastX) * 0.0065;
+    camPitch = Math.max(0.12, Math.min(1.05, camPitch + (e.clientY - camLastY) * 0.0045));
+    camLastX = e.clientX; camLastY = e.clientY;
+  });
+  canvas.addEventListener('pointerup', (e) => { if (e.pointerId === camId) camId = null; });
+  canvas.addEventListener('pointercancel', (e) => { if (e.pointerId === camId) camId = null; });
+
+  function doJump() {
+    if (player.grounded) {
+      player.vy = 6.2;
+      player.grounded = false;
+    }
+  }
+
+  function doDodge() {
+    if (player.dodgeCd > 0) return;
+    player.dodgeCd = 1.5;
+    player.dodgeTimer = 0.35;
+    const mv = getMoveInput();
+    if (Math.hypot(mv.x, mv.z) > 0.1) {
+      const len = Math.hypot(mv.x, mv.z);
+      player.dodgeDx = mv.x / len;
+      player.dodgeDz = mv.z / len;
+    } else {
+      player.dodgeDx = Math.sin(camYaw);
+      player.dodgeDz = Math.cos(camYaw);
+    }
+  }
+
+  function doHit() {
+    if (player.hitCd > 0) return;
+    player.hitCd = 0.34;
+    player.hitAnim = 0.22;
+
+    // Проверка манекена Германа
+    if (Math.hypot(dummy.x - player.x, dummy.z - player.z) < 2.1 && Math.abs(dummy.y - player.y) < 1.5) {
+      dummy.velX += (dummy.x - player.x) * 3.8;
+      dummy.velZ += (dummy.z - player.z) * 3.8;
+      addPopup('-5', dummy.x, dummy.y + 1.9, dummy.z, '#fde047');
+      triggerPoliceAggro(dummy.x, dummy.z, false);
+      return;
+    }
+
+    const targets = [mainEnemy, ...police, ...civilians];
+    let best = null, bestD = 2.25;
+    for (const t of targets) {
+      if (t.dead || (t.jailedCell !== undefined && t.jailedCell >= 0)) continue;
+      if (Math.abs(t.y - player.y) > 1.35) continue;
+      const d = Math.hypot(t.x - player.x, t.z - player.z);
+      if (d < bestD) { bestD = d; best = t; }
+    }
+    if (!best) return;
+
+    if (best.kind === 'enemy' && best.dodgeCd <= 0 && Math.random() < 0.33) {
+      best.dodgeCd = 2.2;
+      best.dodgeTimer = 0.32;
+      const side = Math.random() < 0.5 ? 1 : -1;
+      best.dodgeDx = side;
+      best.dodgeDz = -0.5;
+      addPopup('Уклонение', best.x, best.y + 2.0, best.z, '#93c5fd');
+      return;
+    }
+
+    best.hp = Math.max(0, best.hp - 5);
+    addPopup('-5', best.x, best.y + 1.9, best.z, '#f87171');
+    triggerPoliceAggro(best.x, best.z, best.kind === 'police');
+
+    if (best.kind === 'civilian') {
+      best.hitCount++;
+      if (best.hp > 0 && best.hitCount % 2 === 0) best.pendingCounter = 1;
+      if (best.hp <= 0) best.dead = true;
+    } else if (best.kind === 'police') {
+      if (best.hp <= 0) best.dead = true;
+    } else if (best.kind === 'enemy') {
+      if (best.hp <= 0) {
+        freeCellFor(best);
+        addPopup('В камере', best.x, best.y + 2.1, best.z, '#fde047');
+      }
+    }
+  }
+
+  function tryFreeAssistant() {
+    if (assistant.jailedCell < 0) return;
+    const d = Math.hypot(assistant.x - player.x, assistant.z - player.z);
+    if (d < 2.8 && Math.abs(assistant.y - player.y) < 1.4) {
+      releaseCell(assistant);
+      assistant.hp = 75;
+      assistant.downed = false;
+      assistant.z += 1.45;
+      triggerPoliceAggro(player.x, player.z, true);
+      addPopup('Свободна!', assistant.x, assistant.y + 2.0, assistant.z, '#86efac');
+    }
+  }
+
+  document.getElementById('btn-jump').addEventListener('pointerdown', (e) => { e.stopPropagation(); doJump(); });
+  document.getElementById('btn-hit').addEventListener('pointerdown', (e) => { e.stopPropagation(); doHit(); });
+  document.getElementById('btn-dodge').addEventListener('pointerdown', (e) => { e.stopPropagation(); doDodge(); });
+  document.getElementById('btn-sprint').addEventListener('pointerdown', (e) => { e.stopPropagation(); sprintToggle = !sprintToggle; });
+  document.getElementById('btn-outfit').addEventListener('click', () => { player.outfit = 1 - player.outfit; });
+  document.getElementById('btn-face').addEventListener('click', () => { faceZoom = !faceZoom; });
+  document.getElementById('btn-reset').addEventListener('click', resetAll);
+  document.getElementById('btn-free').addEventListener('click', tryFreeAssistant);
+
+  window.addEventListener('keydown', (e) => {
+    keys.add(e.code);
+    if (e.code === 'Space') doJump();
+    if (e.code === 'KeyF') doHit();
+    if (e.code === 'KeyE' || e.code === 'ControlLeft' || e.code === 'ControlRight') doDodge();
+    if (e.code === 'KeyR') tryFreeAssistant();
+  });
+  window.addEventListener('keyup', (e) => keys.delete(e.code));
+
+  function getMoveInput() {
+    let ix = joyX, iy = joyY;
+    if (keys.has('KeyA') || keys.has('ArrowLeft')) ix -= 1;
+    if (keys.has('KeyD') || keys.has('ArrowRight')) ix += 1;
+    if (keys.has('KeyW') || keys.has('ArrowUp')) iy -= 1;
+    if (keys.has('KeyS') || keys.has('ArrowDown')) iy += 1;
+    const len = Math.hypot(ix, iy);
+    if (len > 1) { ix /= len; iy /= len; }
+    const s = Math.sin(camYaw), c = Math.cos(camYaw);
+    return { x: ix * c + iy * s, z: -ix * s + iy * c, mag: Math.min(1, len) };
+  }
+
+  function damagePlayer(amount) {
+    if (player.dodgeTimer > 0) {
+      addPopup('Уклонение', player.x, player.y + 2.0, player.z, '#93c5fd');
+      return;
+    }
+    player.hp = Math.max(0, player.hp - amount);
+    addPopup('-' + amount, player.x, player.y + 1.9, player.z, '#fb7185');
+  }
+
+  function damageAssistant(amount, sourceType) {
+    if (assistant.permadead || assistant.downed || assistant.jailedCell >= 0) return;
+    assistant.lastAttackerType = sourceType;
+    assistant.hp = Math.max(0, assistant.hp - amount);
+    addPopup('-' + amount, assistant.x, assistant.y + 1.9, assistant.z, '#fbbf24');
+    if (assistant.hp <= 0) {
+      if (sourceType === 'police') {
+        freeCellFor(assistant);
+        addPopup('В камере', assistant.x, assistant.y + 2.1, assistant.z, '#fde047');
+      } else if (sourceType === 'enemy') {
+        assistant.permadead = true;
+        addPopup('Погибла', assistant.x, assistant.y + 2.1, assistant.z, '#ef4444');
+      } else {
+        assistant.downed = true;
+      }
+    }
+  }
+
+  let last = performance.now();
+  function update(dt) {
+    player.hitCd = Math.max(0, player.hitCd - dt);
+    player.hitAnim = Math.max(0, player.hitAnim - dt);
+    player.dodgeCd = Math.max(0, player.dodgeCd - dt);
+    player.dodgeTimer = Math.max(0, player.dodgeTimer - dt);
+
+    const mv = getMoveInput();
+    const wantsSprint = sprintToggle || keys.has('ShiftLeft') || keys.has('ShiftRight') || mv.mag > 0.86;
+    const sprinting = wantsSprint && mv.mag > 0.1 && player.energy > 0;
+
+    if (player.dodgeTimer > 0) {
+      player.vx = player.dodgeDx * 9.0;
+      player.vz = player.dodgeDz * 9.0;
+    } else if (player.grounded) {
+      const speed = sprinting ? 6.2 : 3.4;
+      player.vx = mv.x * speed;
+      player.vz = mv.z * speed;
+    } else {
+      // Сохранение горизонтального импульса при прыжке на бегу
+      player.vx += mv.x * 4.5 * dt;
+      player.vz += mv.z * 4.5 * dt;
+    }
+
+    if (mv.mag > 0.08) {
+      const rate = sprinting ? (5 / 60) : (1 / 60);
+      player.energy = Math.max(0, player.energy - rate * dt);
+      player.yaw = Math.atan2(player.vx, player.vz);
+    }
+
+    player.x += player.vx * dt;
+    player.z += player.vz * dt;
+    collideBuildings(player, 0.42);
+
+    const floorY = supportY(player.x, player.z, player.y);
+    player.vy -= 15.5 * dt;
+    player.y += player.vy * dt;
+    if (player.y <= floorY) {
+      player.y = floorY;
+      player.vy = 0;
+      player.grounded = true;
+    }
+
+    // Манекен Герман
+    dummy.velX -= dummy.tiltX * 26 * dt;
+    dummy.velZ -= dummy.tiltZ * 26 * dt;
+    dummy.velX *= Math.pow(0.08, dt);
+    dummy.velZ *= Math.pow(0.08, dt);
+    dummy.tiltX += dummy.velX * dt;
+    dummy.tiltZ += dummy.velZ * dt;
+
+    // Основной враг (75 HP, быстрые удары и уклонения)
+    mainEnemy.dodgeCd = Math.max(0, mainEnemy.dodgeCd - dt);
+    mainEnemy.dodgeTimer = Math.max(0, mainEnemy.dodgeTimer - dt);
+    mainEnemy.atkCd = Math.max(0, mainEnemy.atkCd - dt);
+    mainEnemy.attacking = false;
+    if (!mainEnemy.dead && mainEnemy.jailedCell < 0 && player.hp > 0) {
+      if (mainEnemy.dodgeTimer > 0) {
+        mainEnemy.x += mainEnemy.dodgeDx * 6.5 * dt;
+        mainEnemy.z += mainEnemy.dodgeDz * 6.5 * dt;
+      } else {
+        const target = (!assistant.permadead && !assistant.downed && assistant.jailedCell < 0 &&
+                        Math.hypot(assistant.x - mainEnemy.x, assistant.z - mainEnemy.z) < 2.2) ? assistant : player;
+        const dx = target.x - mainEnemy.x, dz = target.z - mainEnemy.z;
+        const d = Math.hypot(dx, dz);
+        if (d > 1.35) {
+          const spd = d > 4.2 ? 4.2 : 2.3;
+          mainEnemy.x += (dx / d) * spd * dt;
+          mainEnemy.z += (dz / d) * spd * dt;
+          mainEnemy.y = supportY(mainEnemy.x, mainEnemy.z, mainEnemy.y);
+          collideBuildings(mainEnemy, 0.42);
+        } else {
+          mainEnemy.attacking = true;
+          if (mainEnemy.atkCd <= 0) {
+            mainEnemy.atkCd = 0.62;
+            if (target === player) damagePlayer(5);
+            else damageAssistant(5, 'enemy');
+          }
+        }
+      }
+    }
+
+    // Полицейские (40 HP, маршрут между 1 и 2 этажом, сброс агра через 120 с)
+    for (const p of police) {
+      if (p.dead) continue;
+      p.atkCd = Math.max(0, p.atkCd - dt);
+      p.attacking = false;
+      if (p.aggroTimer > 0) {
+        p.aggroTimer = Math.max(0, p.aggroTimer - dt);
+        if (p.aggroTimer === 0) {
+          addPopup('Успокоился', p.x, p.y + 2.0, p.z, '#bae6fd');
+        } else {
+          const target = (!assistant.permadead && !assistant.downed && assistant.jailedCell < 0 &&
+                          Math.hypot(assistant.x - p.x, assistant.z - p.z) < 2.1) ? assistant : player;
+          const dx = target.x - p.x, dz = target.z - p.z;
+          const d = Math.hypot(dx, dz);
+          if (d > 1.4) {
+            p.x += (dx / d) * 2.9 * dt;
+            p.z += (dz / d) * 2.9 * dt;
+            p.y = supportY(p.x, p.z, p.y);
+          } else {
+            p.attacking = true;
+            if (p.atkCd <= 0) {
+              p.atkCd = 1.05;
+              if (target === player) damagePlayer(5);
+              else damageAssistant(5, 'police');
+            }
+          }
+          continue;
+        }
+      }
+      p.routeT = (p.routeT + dt * 0.045) % 1;
+      const pos = policePatrolPos(p.routeT);
+      p.x = pos.x; p.y = pos.y; p.z = pos.z;
+    }
+
+    // Мирные жители (25 HP, 1 ответный удар на 3 урона за каждые 2 удара)
+    for (let i = 0; i < civilians.length; i++) {
+      const c = civilians[i];
+      if (c.dead) continue;
+      c.atkCd = Math.max(0, c.atkCd - dt);
+      c.attacking = false;
+      if (c.pendingCounter > 0) {
+        const dx = player.x - c.x, dz = player.z - c.z;
+        const d = Math.hypot(dx, dz);
+        c.attacking = true;
+        if (d > 1.45) {
+          c.x += (dx / d) * 2.2 * dt;
+          c.z += (dz / d) * 2.2 * dt;
+        } else if (c.atkCd <= 0) {
+          c.atkCd = 0.8;
+          c.pendingCounter--;
+          damagePlayer(3);
+        }
+      } else {
+        c.t = (c.t + dt * 0.05) % 1;
+        const ang = c.t * Math.PI * 2 + i * Math.PI;
+        c.x = Math.cos(ang) * 5.2;
+        c.z = 3.8 + Math.sin(ang) * 2.2;
+      }
+    }
+
+    // Главный помощник (75 HP, защищает при нападении на игрока, наносит 3 урона)
+    assistant.atkCd = Math.max(0, assistant.atkCd - dt);
+    if (!assistant.permadead && !assistant.downed && assistant.jailedCell < 0) {
+      const attackers = [mainEnemy, ...police, ...civilians].filter(a => !a.dead && (a.jailedCell === undefined || a.jailedCell < 0) && a.attacking);
+      if (attackers.length > 0) {
+        const tgt = attackers[0];
+        const dx = tgt.x - assistant.x, dz = tgt.z - assistant.z;
+        const d = Math.hypot(dx, dz);
+        if (d > 1.35) {
+          assistant.x += (dx / d) * 3.5 * dt;
+          assistant.z += (dz / d) * 3.5 * dt;
+          assistant.y = supportY(assistant.x, assistant.z, assistant.y);
+        } else if (assistant.atkCd <= 0) {
+          assistant.atkCd = 0.85;
+          tgt.hp = Math.max(0, tgt.hp - 3);
+          addPopup('-3', tgt.x, tgt.y + 1.9, tgt.z, '#86efac');
+          if (tgt.kind === 'enemy' && tgt.hp <= 0) freeCellFor(tgt);
+          if ((tgt.kind === 'police' || tgt.kind === 'civilian') && tgt.hp <= 0) tgt.dead = true;
+        }
+      } else {
+        const dx = (player.x - 2.2) - assistant.x, dz = (player.z + 1.2) - assistant.z;
+        const d = Math.hypot(dx, dz);
+        if (d > 1.0) {
+          assistant.x += (dx / d) * 2.8 * dt;
+          assistant.z += (dz / d) * 2.8 * dt;
+          assistant.y = supportY(assistant.x, assistant.z, assistant.y);
+        }
+      }
+    }
+
+    // Кнопка освобождения помощника
+    const freeBtn = document.getElementById('btn-free');
+    if (assistant.jailedCell >= 0 && Math.hypot(assistant.x - player.x, assistant.z - player.z) < 2.8 && Math.abs(assistant.y - player.y) < 1.4) {
+      freeBtn.style.display = 'block';
+    } else {
+      freeBtn.style.display = 'none';
+    }
+
+    for (let i = popups.length - 1; i >= 0; i--) {
+      popups[i].y += dt * 0.9;
+      popups[i].life -= dt;
+      if (popups[i].life <= 0) popups.splice(i, 1);
+    }
+
+    document.getElementById('hp-bar').style.width = (player.hp / player.maxHp * 100) + '%';
+    document.getElementById('hp-val').textContent = Math.round(player.hp);
+    document.getElementById('en-bar').style.width = (player.energy / player.maxEnergy * 100) + '%';
+    document.getElementById('en-val').textContent = player.energy.toFixed(1);
+  }
+
+  function project(x, y, z) {
+    const dist = faceZoom ? 1.8 : 6.2;
+    const focusY = faceZoom ? player.y + 1.52 : player.y + 1.25;
+    const camX = player.x + Math.sin(camYaw) * Math.cos(camPitch) * dist;
+    const camY = focusY + Math.sin(camPitch) * dist;
+    const camZ = player.z + Math.cos(camYaw) * Math.cos(camPitch) * dist;
+
+    const dx = x - camX, dy = y - camY, dz = z - camZ;
+    const sY = Math.sin(-camYaw), cY = Math.cos(-camYaw);
+    const rx = dx * cY - dz * sY;
+    const rz0 = dx * sY + dz * cY;
+    const sP = Math.sin(-camPitch), cP = Math.cos(-camPitch);
+    const ry = dy * cP - rz0 * sP;
+    const rz = -(dy * sP + rz0 * cP);
+    if (rz < 0.25) return null;
+    const f = Math.min(W, H) * 0.95;
+    return { sx: W * 0.5 + (rx / rz) * f, sy: H * 0.52 - (ry / rz) * f, scale: f / rz, depth: rz };
+  }
+
+  function drawBuilding(b, tex, floors, signColor) {
+    const h = floors * FLOOR2_Y;
+    const corners = [
+      [b.x, 0, b.z + b.d], [b.x + b.w, 0, b.z + b.d],
+      [b.x + b.w, h, b.z + b.d], [b.x, h, b.z + b.d]
+    ].map(([x, y, z]) => project(x, y, z));
+    if (corners.some(p => !p)) return;
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(corners[0].sx, corners[0].sy);
+    for (let i = 1; i < 4; i++) ctx.lineTo(corners[i].sx, corners[i].sy);
+    ctx.closePath();
+    ctx.fillStyle = tex;
+    ctx.fill();
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    const signP = project(b.x + b.w * 0.5, h - 0.55, b.z + b.d + 0.08);
+    if (signP) {
+      ctx.fillStyle = signColor;
+      ctx.font = `700 ${Math.max(10, Math.round(signP.scale * 0.42))}px sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.fillText(b.label, signP.sx, signP.sy);
+    }
+    ctx.restore();
+  }
+
+  function drawPerson(opts) {
+    const foot = project(opts.x, opts.y, opts.z);
+    const head = project(opts.x, opts.y + 1.56, opts.z);
+    if (!foot || !head) return;
+    const u = Math.max(4, (foot.sy - head.sy) / 5.2);
+    ctx.save();
+    if (opts.dead) {
+      ctx.fillStyle = opts.torso;
+      ctx.fillRect(foot.sx - u * 1.4, foot.sy - u * 0.4, u * 2.8, u * 0.45);
+      ctx.restore();
+      return;
+    }
+    // Ноги
+    ctx.fillStyle = opts.legs;
+    ctx.fillRect(foot.sx - u * 0.65, foot.sy - u * 2.1, u * 0.52, u * 2.1);
+    ctx.fillRect(foot.sx + u * 0.13, foot.sy - u * 2.1, u * 0.52, u * 2.1);
+    // Торс
+    ctx.fillStyle = opts.torso;
+    ctx.fillRect(foot.sx - u * 0.85, foot.sy - u * 4.15, u * 1.7, u * 2.15);
+    if (opts.shawl) {
+      ctx.fillStyle = '#7f1d1d';
+      ctx.fillRect(foot.sx - u * 0.9, foot.sy - u * 4.15, u * 1.8, u * 0.65);
+    }
+    if (opts.chain) {
+      ctx.strokeStyle = '#e2e8f0';
+      ctx.lineWidth = Math.max(1, u * 0.08);
+      ctx.beginPath();
+      ctx.arc(head.sx, head.sy + u * 0.82, u * 0.36, 0.2, Math.PI - 0.2);
+      ctx.stroke();
+    }
+    // Открытое лицо
+    ctx.fillStyle = opts.skin || '#f3d2c1';
+    ctx.beginPath();
+    ctx.ellipse(head.sx, head.sy, u * 0.62, u * 0.72, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // Волосы / головной убор
+    ctx.fillStyle = opts.hair;
+    ctx.fillRect(head.sx - u * 0.65, head.sy - u * 0.76, u * 1.3, u * 0.34);
+    if (opts.longHair) {
+      ctx.fillRect(head.sx - u * 0.78, head.sy - u * 0.4, u * 0.22, u * 1.65);
+      ctx.fillRect(head.sx + u * 0.56, head.sy - u * 0.4, u * 0.22, u * 1.65);
+    }
+    if (opts.cap) {
+      ctx.fillStyle = opts.cap;
+      ctx.fillRect(head.sx - u * 0.7, head.sy - u * 0.92, u * 1.4, u * 0.3);
+    }
+    // Глаза, брови, нос, рот
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(head.sx - u * 0.34, head.sy - u * 0.22, u * 0.24, u * 0.06);
+    ctx.fillRect(head.sx + u * 0.1, head.sy - u * 0.22, u * 0.24, u * 0.06);
+    ctx.fillRect(head.sx - u * 0.28, head.sy - u * 0.06, u * 0.12, u * 0.1);
+    ctx.fillRect(head.sx + u * 0.16, head.sy - u * 0.06, u * 0.12, u * 0.1);
+    ctx.fillStyle = '#c27a68';
+    ctx.fillRect(head.sx - u * 0.18, head.sy + u * 0.32, u * 0.36, u * 0.08);
+    if (opts.mole) {
+      ctx.fillStyle = '#472d25';
+      ctx.fillRect(head.sx + u * 0.26, head.sy + u * 0.16, Math.max(1.5, u * 0.07), Math.max(1.5, u * 0.07));
+    }
+
+    if (opts.hp !== undefined && opts.maxHp) {
+      const bw = 38;
+      ctx.fillStyle = 'rgba(0,0,0,0.65)';
+      ctx.fillRect(head.sx - bw / 2, head.sy - u * 1.25, bw, 5);
+      ctx.fillStyle = opts.barColor || '#ef4444';
+      ctx.fillRect(head.sx - bw / 2, head.sy - u * 1.25, bw * (opts.hp / opts.maxHp), 5);
+    }
+    if (opts.tag) {
+      ctx.fillStyle = '#fef08a';
+      ctx.font = '700 10px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(opts.tag, head.sx, head.sy - u * 1.45);
+    }
+    ctx.restore();
+  }
+
+  function render() {
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(0, 0, W, H * 0.52);
+    ctx.fillStyle = '#283242';
+    ctx.fillRect(0, H * 0.52, W, H * 0.48);
+
+    ctx.strokeStyle = 'rgba(148,163,184,0.18)';
+    ctx.lineWidth = 1;
+    for (let i = -18; i <= 18; i += 2) {
+      const a = project(i, 0, -18), b = project(i, 0, 12);
+      if (a && b) { ctx.beginPath(); ctx.moveTo(a.sx, a.sy); ctx.lineTo(b.sx, b.sy); ctx.stroke(); }
+      const c = project(-18, 0, i), d = project(18, 0, i);
+      if (c && d) { ctx.beginPath(); ctx.moveTo(c.sx, c.sy); ctx.lineTo(d.sx, d.sy); ctx.stroke(); }
+    }
+
+    drawBuilding(buildings.shop, shopTex, 1, '#fef08a');
+    drawBuilding(buildings.police, policeTex, 2, '#93c5fd');
+
+    const drawList = [
+      {
+        z: player.z,
+        fn: () => drawPerson({
+          x: player.x, y: player.y, z: player.z,
+          torso: player.outfit === 0 ? '#111827' : '#9ca3af',
+          legs: '#1f2937', hair: '#7c6248', chain: true
+        })
+      },
+      {
+        z: dummy.z,
+        fn: () => drawPerson({
+          x: dummy.x + dummy.tiltX * 0.25, y: dummy.y, z: dummy.z + dummy.tiltZ * 0.25,
+          torso: '#64748b', legs: '#0f172a', hair: '#475569', tag: 'Герман'
+        })
+      },
+      {
+        z: mainEnemy.z,
+        fn: () => drawPerson({
+          x: mainEnemy.x, y: mainEnemy.y, z: mainEnemy.z,
+          torso: '#0f172a', legs: '#111827', hair: '#09090b', longHair: true, cap: '#020617',
+          hp: mainEnemy.jailedCell < 0 ? mainEnemy.hp : undefined, maxHp: mainEnemy.maxHp,
+          tag: mainEnemy.jailedCell >= 0 ? 'В камере' : undefined
+        })
+      },
+      {
+        z: assistant.z,
+        fn: () => drawPerson({
+          x: assistant.x, y: assistant.y, z: assistant.z,
+          torso: '#f8fafc', legs: '#1e293b', hair: '#b89772', longHair: true, shawl: true, mole: true,
+          dead: assistant.permadead || assistant.downed,
+          hp: (!assistant.permadead && !assistant.downed && assistant.jailedCell < 0) ? assistant.hp : undefined,
+          maxHp: assistant.maxHp, barColor: '#22c55e',
+          tag: assistant.permadead ? 'Погибла' : (assistant.jailedCell >= 0 ? 'В камере — освободить' : undefined)
+        })
+      },
+      ...police.map(p => ({
+        z: p.z,
+        fn: () => drawPerson({
+          x: p.x, y: p.y, z: p.z,
+          torso: '#1e3a8a', legs: '#0f172a', hair: '#334155', cap: '#172554',
+          dead: p.dead, hp: p.dead ? undefined : p.hp, maxHp: p.maxHp, barColor: '#3b82f6',
+          tag: (!p.dead && p.aggroTimer > 0) ? `${Math.ceil(p.aggroTimer)}с` : undefined
+        })
+      })),
+      ...civilians.map(c => ({
+        z: c.z,
+        fn: () => drawPerson({
+          x: c.x, y: c.y, z: c.z,
+          torso: c.shirt, legs: '#334155', hair: '#57534e',
+          dead: c.dead, hp: c.dead ? undefined : c.hp, maxHp: c.maxHp, barColor: '#eab308'
+        })
+      }))
+    ];
+
+    drawList.sort((a, b) => a.z - b.z).forEach(item => item.fn());
+
+    for (const pop of popups) {
+      const p = project(pop.x, pop.y, pop.z);
+      if (!p) continue;
+      ctx.fillStyle = pop.color;
+      ctx.font = '700 13px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(pop.text, p.sx, p.sy);
+    }
+  }
+
+  function loop(now) {
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    update(dt);
+    render();
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
